@@ -284,6 +284,36 @@ function parseAmountFromContent(content) {
   return "0";
 }
 
+// ---------- NS Token decimal helpers (6 decimals) ----------
+function formatWithDecimals(u64str, decimals = 6) {
+  const negative = String(u64str).startsWith("-");
+  const s0 = negative ? String(u64str).slice(1) : String(u64str);
+  const s = s0.replace(/^0+/, "") || "0";
+  const pad = decimals;
+  if (s.length <= pad) {
+    const zeros = "0".repeat(pad - s.length);
+    const out = `0.${zeros + s}`.replace(/\.$/, ".0");
+    return negative ? "-" + out : out;
+  }
+  const intPart = s.slice(0, s.length - pad);
+  const fracPart = s.slice(s.length - pad).replace(/0+$/, "");
+  const out = fracPart.length > 0 ? `${intPart}.${fracPart}` : intPart;
+  return negative ? "-" + out : out;
+}
+
+function parseDecimalToScaledInt(decStr, decimals = 6) {
+  // decStr like "32.34" -> returns BigInt(32340000) when decimals=6
+  const s = String(decStr).trim();
+  if (!s) return 0n;
+  const negative = s.startsWith("-");
+  const body = negative ? s.slice(1) : s;
+  const [iPart, fPartRaw = ""] = body.split(".");
+  const fPart = fPartRaw.slice(0, decimals).padEnd(decimals, "0");
+  const all = (iPart.replace(/^0+/, "") || "0") + fPart;
+  const v = BigInt(all || "0");
+  return negative ? -v : v;
+}
+
 async function fetchWalForObjectIds(rpcUrl, objectIds) {
   // Use sui_getObject per-id with concurrency
   const map = new Map();
@@ -485,53 +515,47 @@ function addRow(index, address, amount, status) {
 }
 
 async function handleCheck() {
-  const DEFAULT_RPC = "https://fullnode.mainnet.sui.io:443";
-  const rpcUrl = DEFAULT_RPC;
   const raw = document.getElementById("addresses").value;
-  const addresses = parseAddresses(raw);
+  const inputAddresses = parseAddresses(raw);
   clearTable();
   setSummary("");
 
-  if (addresses.length === 0) {
+  if (inputAddresses.length === 0) {
     setStatus("请至少填入一个地址");
     return;
   }
 
-  // 从本地 airdrop.json 载入 address -> objectId 映射
-  setStatus("正在加载本地索引（airdrop.json）...");
-  const index = await loadIndexFromFile();
+  // 从本地 airdrop.json 载入 address -> tokenvalue 映射（字符串）
+  setStatus("正在加载本地数据（airdrop.json）...");
+  const data = await loadIndexFromFile();
 
-  setStatus(`根据索引查询，共 ${addresses.length} 个地址...`);
-
-  // 收集需要查询的 objectId，并保持位置映射
-  const needObjectIds = [];
-  const addrToObj = new Map();
-  for (const addrRaw of addresses) {
-    const addr = normalizeAddress(addrRaw);
-    const oid = index[addr];
-    if (oid) {
-      needObjectIds.push(oid);
-      addrToObj.set(addr, oid);
+  // 去重（保持首次出现顺序）
+  const seen = new Set();
+  const addresses = [];
+  for (const a of inputAddresses) {
+    const n = normalizeAddress(a);
+    if (!seen.has(n)) {
+      seen.add(n);
+      addresses.push(n);
     }
   }
 
-  const objToWal = await fetchWalForObjectIds(rpcUrl, needObjectIds);
+  setStatus(`查询中，共 ${addresses.length} 个唯一地址...`);
 
-  let totalWal = 0n;
+  let totalScaled = 0n; // 累加为 10^6 定点整数
   let hits = 0;
   for (let i = 0; i < addresses.length; i++) {
-    const addr = normalizeAddress(addresses[i]);
-    const oid = addrToObj.get(addr);
-    const wal = oid ? objToWal.get(oid) || "0" : "0";
-    addRow(i + 1, addr, wal, "ok");
-    if (wal !== "0") {
+    const addr = addresses[i];
+    const token = typeof data[addr] === "string" ? data[addr] : "0";
+    addRow(i + 1, addr, token, "ok");
+    if (token !== "0") {
       try {
-        totalWal += BigInt(wal);
+        totalScaled += parseDecimalToScaledInt(token, 6);
+        hits += 1;
       } catch (_) {}
-      hits += 1;
     }
     setSummary(
-      `命中 ${hits}/${addresses.length} · 合计 ${totalWal.toString()} WAL`
+      `命中 ${hits}/${addresses.length} · 合计 ${formatWithDecimals(totalScaled.toString(), 6)}`
     );
   }
   setStatus("完成");
@@ -656,47 +680,6 @@ function main() {
   document.getElementById("btnCheck").addEventListener("click", handleCheck);
   document.getElementById("btnSample").addEventListener("click", handleSample);
   document.getElementById("btnClear").addEventListener("click", handleClear);
-  document
-    .getElementById("btnSyncAll")
-    .addEventListener("click", handleSyncAll);
-  document.getElementById("btnExport").addEventListener("click", handleExport);
-  document
-    .getElementById("btnExportJSON")
-    .addEventListener("click", handleExportJSON);
-  document
-    .getElementById("btnExportIndex")
-    .addEventListener("click", async () => {
-      const objectId = document.getElementById("objectId").value.trim();
-      const rpcUrl = document.getElementById("rpcUrl").value.trim();
-      if (!objectId || !rpcUrl) {
-        setStatus("请填写对象 ID 与 RPC URL");
-        return;
-      }
-      setStatus("获取对象...");
-      try {
-        const obj = await getObject(rpcUrl, objectId);
-        const parentId = obj?.data?.content?.fields?.recipients?.fields?.id?.id;
-        const expectedSize =
-          obj?.data?.content?.fields?.recipients?.fields?.size;
-        if (!parentId) {
-          setStatus("对象无 recipients LinkedTable");
-          return;
-        }
-        await exportAddressToDynamicIdIndex(
-          rpcUrl,
-          objectId,
-          parentId,
-          expectedSize,
-          (done, total) => {
-            setStatus(`扫描中：${done}/${total ?? "?"} 条...`);
-          }
-        );
-        setStatus("索引导出完成");
-      } catch (e) {
-        setStatus("索引导出失败：" + e.message);
-      }
-    });
-  document.getElementById("btnImport").addEventListener("click", handleImport);
 }
 
 document.addEventListener("DOMContentLoaded", main);

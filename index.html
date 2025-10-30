@@ -3,17 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="WAL 空投批量查询" />
-    <title>WAL 空投批量查询</title>
+    <meta name="description" content="NS Token 批量查询" />
+    <title>NS Token 批量查询</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <div class="container">
-      <h1>WAL 空投批量查询</h1>
-      <p class="hint">
-        在下方粘贴要查询的地址（每行一个地址）。点击“查询”后，会在下方表格显示每个地址对应的空投数量（u64
-        原始单位）。
-      </p>
+      <h1>NS Token 批量查询</h1>
+      <p class="hint">在下方粘贴要查询的地址（每行一个地址）。点击“查询”</p>
 
       <div class="form">
         <label for="addresses"
@@ -41,7 +38,7 @@
             <tr>
               <th>#</th>
               <th>地址</th>
-              <th>空投数量（WAL）</th>
+              <th>Token 数量</th>
               <th>状态</th>
             </tr>
           </thead>
@@ -50,7 +47,7 @@
       </div>
 
       <footer class="footer">
-        本页面基于本地内置的 airdrop.json 进行离线查询。
+        <!-- 本页面基于本地内置的 airdrop.json（address → tokenvalue）进行离线查询。 -->
       </footer>
     </div>
 

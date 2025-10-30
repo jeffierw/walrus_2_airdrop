@@ -7,10 +7,14 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 4173",
-    "postbuild": "mkdir -p dist && cp airdrop.json dist/airdrop.json"
+    "postbuild": "mkdir -p dist && cp airdrop.json dist/airdrop.json",
+    "build:ns-airdrop": "node scripts/generate_ns_airdrop.mjs"
   },
   "devDependencies": {
     "vite": "^5.4.0",
     "esbuild": "^0.21.5"
+  },
+  "dependencies": {
+    "@mysten/sui": "^1.0.0"
   }
 }
